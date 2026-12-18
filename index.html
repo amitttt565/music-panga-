@@ -144,7 +144,6 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
 
 <div class="container">
 
-  <!-- ورود ادمین -->
   <div id="adminPasswordView" class="card hidden">
     <h1>🔐 ورود ادمین</h1>
     <p>برای ساخت لینک جدید، رمز ادمین را وارد کنید</p>
@@ -153,7 +152,6 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
     <p id="adminPassError" class="error hidden">رمز اشتباه است</p>
   </div>
 
-  <!-- فرم ساخت -->
   <div id="adminFormView" class="card hidden">
     <h1>📝 ساخت لینک</h1>
     <p>عنوان، متن، عکس و لینک آهنگ را وارد کنید</p>
@@ -169,7 +167,6 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
     <p id="formError" class="error hidden"></p>
   </div>
 
-  <!-- نتیجه -->
   <div id="resultView" class="card hidden">
     <h1>✅ لینک ساخته شد</h1>
     <p>لینک زیر را در گروه یا تلگرام قرار دهید</p>
@@ -179,7 +176,6 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
     <button class="secondary" onclick="createNew()" style="margin-top:10px">➕ ساخت لینک جدید</button>
   </div>
 
-  <!-- نمایش محتوا -->
   <div id="contentView" class="card hidden">
     <div class="content-header">
       <div class="content-image" id="contentImage"></div>
@@ -198,12 +194,10 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
     </div>
   </div>
 
-  <!-- در حال بارگذاری -->
   <div id="loadingView" class="card hidden">
     <h1>⏳ در حال بارگذاری...</h1>
   </div>
 
-  <!-- خطای لینک -->
   <div id="errorView" class="card hidden">
     <h1>❌ خطا</h1>
     <p id="errorText"></p>
@@ -212,8 +206,8 @@ audio { width: 100%; margin-top: 15px; border-radius: 10px; }
 </div>
 
 <script>
-// ⚠️ رمز ادمین را اینجا عوض کن
-const ADMIN_PASSWORD = "Admin@2024!";
+// ⚠️ رمز ادمین را اینجا عوض کن (حداقل ۸ کاراکتر)
+const ADMIN_PASSWORD = "Aa1051442036";
 
 let currentData = null;
 
@@ -250,7 +244,6 @@ function renderContent(data) {
     imgEl.textContent = img;
   }
 
-  // بخش آهنگ
   const audioWrap = document.getElementById('audioPlayerWrap');
   const audioBtn = document.getElementById('downloadAudioBtn');
   const audioPlayer = document.getElementById('audioPlayer');
@@ -290,20 +283,36 @@ function copyText() {
   });
 }
 
-function downloadAudio() {
+async function downloadAudio() {
   if (!currentData || !currentData.a) return;
-  const a = document.createElement('a');
-  a.href = currentData.a;
-  a.download = `${(currentData.t || 'آهنگ')}.mp3`;
-  a.target = '_blank';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  const btn = document.getElementById('downloadAudioBtn');
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'در حال دانلود...';
+
+  try {
+    const res = await fetch(currentData.a);
+    if (!res.ok) throw new Error('fetch failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(currentData.t || 'آهنگ').replace(/[\\/:*?"<>|]/g, '_')}.mp3`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    window.open(currentData.a, '_blank');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+  }
 }
 
-// بارگذاری از JSONBlob یا لینک فشرده
 async function loadFromHash() {
   const hash = location.hash.slice(1);
+
   if (!hash) {
     show('adminPasswordView');
     const input = document.getElementById('adminPassInput');
@@ -316,29 +325,69 @@ async function loadFromHash() {
 
   show('loadingView');
 
-  if (hash.startsWith('id=')) {
-    const id = hash.slice(3);
-    try {
-      const res = await fetch(`https://jsonblob.com/api/jsonBlob/${id}`);
-      if (!res.ok) throw new Error('not found');
+  try {
+    if (hash.startsWith('p=')) {
+      const id = hash.slice(2);
+      const res = await fetch('https://paste.rs/' + id);
+      if (!res.ok) throw new Error('paste.rs not found');
       const data = await res.json();
       renderContent(data);
-    } catch (e) {
-      document.getElementById('errorText').textContent = 'متن پیدا نشد یا لینک منقضی شده است.';
-      show('errorView');
+      return;
     }
-    return;
-  }
 
-  try {
+    if (hash.startsWith('e=')) {
+      const id = hash.slice(2);
+      const res = await fetch('https://json.extendsclass.com/bin/' + id);
+      if (!res.ok) throw new Error('extendsclass not found');
+      const data = await res.json();
+      renderContent(data);
+      return;
+    }
+
+    // حالت جایگزین: لینک فشرده
     const json = LZString.decompressFromEncodedURIComponent(hash);
     if (!json) throw new Error('bad data');
     const data = JSON.parse(json);
     renderContent(data);
   } catch (e) {
-    document.getElementById('errorText').textContent = 'لینک نامعتبر است.';
+    document.getElementById('errorText').textContent = 'متن پیدا نشد یا لینک نامعتبر/منقضی شده است.';
     show('errorView');
   }
+}
+
+async function createShortLink(payload) {
+  const jsonStr = JSON.stringify(payload);
+  const base = location.origin + location.pathname;
+
+  // ۱. paste.rs (فقط خواندنی و غیرقابل ویرایش)
+  try {
+    const res = await fetch('https://paste.rs/', {
+      method: 'POST',
+      body: jsonStr
+    });
+    if (res.ok) {
+      const text = (await res.text()).trim();
+      const id = text.split('/').pop();
+      if (id) return base + '#p=' + id;
+    }
+  } catch (e) {}
+
+  // ۲. json.extendsclass.com
+  try {
+    const res = await fetch('https://json.extendsclass.com/bin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: jsonStr
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.id) return base + '#e=' + data.id;
+    }
+  } catch (e) {}
+
+  // ۳. جایگزین نهایی: فشرده‌سازی در URL
+  const compressed = LZString.compressToEncodedURIComponent(jsonStr);
+  return base + '#' + compressed;
 }
 
 async function generateLink() {
@@ -363,45 +412,18 @@ async function generateLink() {
   const payload = { t: title, x: text, i: image };
   if (audio) payload.a = audio;
 
-  let link = '';
-
   try {
-    const res = await fetch('https://jsonblob.com/api/jsonBlob', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) throw new Error('JSONBlob failed');
-
-    let loc = res.headers.get('Location') || res.headers.get('location') || res.headers.get('X-jsonblob');
-    let id = '';
-
-    if (loc) {
-      id = loc.split('/').filter(Boolean).pop();
-    } else {
-      const bodyText = await res.text();
-      const m = bodyText.match(/[a-zA-Z0-9_-]{10,}/);
-      if (m) id = m[0];
-    }
-
-    if (!id) throw new Error('No id');
-
-    link = location.origin + location.pathname + '#id=' + id;
+    const link = await createShortLink(payload);
+    document.getElementById('linkBox').textContent = link;
+    document.getElementById('resultView').dataset.link = link;
+    show('resultView');
   } catch (e) {
-    const compressed = LZString.compressToEncodedURIComponent(JSON.stringify(payload));
-    link = location.origin + location.pathname + '#' + compressed;
+    errEl.textContent = 'خطا در ساخت لینک';
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'ساخت لینک کوتاه';
   }
-
-  document.getElementById('linkBox').textContent = link;
-  document.getElementById('resultView').dataset.link = link;
-  show('resultView');
-
-  btn.disabled = false;
-  btn.textContent = 'ساخت لینک کوتاه';
 }
 
 function copyAll() {
